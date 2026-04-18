@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>MYCODRONE</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Share+Tech+Mono&display=swap');
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{--bg:#0c0c0a;--text:#c4b98a;--muted:#52493a}
+  body{background:var(--bg);color:var(--text);font-family:'Share Tech Mono',monospace;
+    min-height:100dvh;display:flex;flex-direction:column;align-items:center;
+    overflow-x:hidden;user-select:none;-webkit-user-select:none}
+  header{text-align:center;padding:12px 0 2px;color:var(--muted);text-transform:uppercase;letter-spacing:.32em;font-size:8px}
+  header h1{font-family:'Cinzel',serif;font-weight:400;font-size:20px;letter-spacing:.2em;
+    color:var(--text);line-height:1;margin-bottom:2px;text-transform:uppercase}
+  .subtitle{font-size:8px;letter-spacing:.3em;color:var(--muted)}
+  .credit{font-size:7px;letter-spacing:.28em;color:var(--muted);opacity:.5;margin-top:1px}
+  #dish-wrap{position:relative;margin:8px auto 0;flex-shrink:0}
+  #dish-canvas{display:block;border-radius:50%;touch-action:none}
+  #dish-rim{position:absolute;inset:0;border-radius:50%;border:2px solid rgba(255,255,255,.06);pointer-events:none;
+    box-shadow:inset 0 0 60px rgba(0,0,0,.65),0 0 80px rgba(0,0,0,.9)}
+  #tool-tray{display:flex;gap:6px;padding:9px 12px 2px;justify-content:center}
+  .tool-btn{display:flex;flex-direction:column;align-items:center;gap:3px;background:none;
+    border:1px solid transparent;padding:5px 9px;border-radius:3px;cursor:pointer;
+    font-family:'Share Tech Mono',monospace;font-size:7px;letter-spacing:.14em;color:var(--muted);
+    text-transform:uppercase;-webkit-tap-highlight-color:transparent;transition:border-color .2s,color .2s,background .2s}
+  .tool-btn .icon{font-size:14px;line-height:1}
+  .tool-btn.active{border-color:rgba(255,255,255,.18);background:rgba(255,255,255,.03);color:var(--text)}
+  #tray{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;padding:5px 10px;
+    max-width:360px;margin:0 auto;width:100%}
+  .species-btn{display:flex;flex-direction:column;align-items:center;gap:2px;background:none;
+    border:1px solid transparent;padding:4px 2px;border-radius:3px;cursor:pointer;
+    font-family:'Share Tech Mono',monospace;font-size:6.5px;letter-spacing:.07em;color:var(--muted);
+    text-transform:uppercase;-webkit-tap-highlight-color:transparent;transition:border-color .2s,color .2s}
+  .species-btn .swatch{width:20px;height:20px;border-radius:50%;opacity:.82}
+  .species-btn.active{border-color:rgba(255,255,255,.18);background:rgba(255,255,255,.03);color:var(--text)}
+  #controls{display:flex;gap:9px;padding:4px 10px 8px;justify-content:center;align-items:center;flex-wrap:wrap}
+  .ctrl-btn{background:none;border:1px solid rgba(255,255,255,.09);color:var(--muted);
+    font-family:'Share Tech Mono',monospace;font-size:8px;letter-spacing:.17em;text-transform:uppercase;
+    padding:5px 12px;border-radius:2px;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:color .2s,border-color .2s}
+  .ctrl-btn:hover,.ctrl-btn:active{color:var(--text);border-color:rgba(255,255,255,.25)}
+  #growth-rate{display:flex;align-items:center;gap:6px;font-size:7px;letter-spacing:.13em;color:var(--muted);text-transform:uppercase}
+  #growth-rate input[type=range]{-webkit-appearance:none;width:66px;height:2px;background:rgba(255,255,255,.11);outline:none;border-radius:1px}
+  #growth-rate input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:8px;height:8px;border-radius:50%;background:var(--text);cursor:pointer}
+  #status{font-size:7px;letter-spacing:.13em;color:var(--muted);padding-bottom:6px;text-align:center;min-height:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Mycodrone</h1>
+  <div class="subtitle">a living petri instrument</div>
+  <div class="credit">Lampwrecked 2026</div>
+</header>
+<div id="dish-wrap"><canvas id="dish-canvas"></canvas><div id="dish-rim"></div></div>
+<div id="tool-tray">
+  <button class="tool-btn active" id="tool-inoculate"><span class="icon">🧫</span><span>Inoculate</span></button>
+  <button class="tool-btn" id="tool-dropper"><span class="icon">💧</span><span>Dampen</span></button>
+</div>
+<div id="tray"></div>
+<div id="controls">
+  <div id="growth-rate">slow <input type="range" id="rate-slider" min="0.2" max="3" step="0.1" value="1"> fast</div>
+  <button class="ctrl-btn" id="btn-clear">Sterilise</button>
+  <button class="ctrl-btn" id="btn-mute">Mute</button>
+</div>
+<div id="status">select a species · tap to inoculate</div>
+
+<script>
+// ══════════════════════════════════════════════════════════
+// SPECIES  — 12 molds, properties map to sound
+// ══════════════════════════════════════════════════════════
+const SPECIES = [
+  { id:'aspergillus',   name:'Aspergillus Niger',  label:'A.Nig',
+    // Concentric rings + powdery outer texture (conidial heads)
+    hsl:[128,42,16], hsl2:[108,35,24], hueShift:18,
+    rings:true, fuzzy:true, texture:'radial',
+    strength:3, growth:3, synth:'drone',   rootFreq:55,   filterFreq:500, detune:7,  subRatio:.5,
+    predates:['mucor','botrytis'],       inhibits:['penicillium','rhizopus'] },
+
+  { id:'trichoderma',   name:'Trichoderma',         label:'Tri.',
+    // Fast spreading, bright green, fluffy surface
+    hsl:[145,50,20], hsl2:[160,40,30], hueShift:-12,
+    rings:false, fuzzy:true, texture:'fluffy',
+    strength:5, growth:5, synth:'fm',     rootFreq:164.8, fmRatio:3.5,   fmIndex:2.8,
+    predates:['botrytis','penicillium','rhizopus'], inhibits:['aspergillus','fusarium'] },
+
+  { id:'cladosporium',  name:'Cladosporium',        label:'Cla.',
+    // Dark olive/grey, dense compact colonies, granular surface
+    hsl:[168,28,18], hsl2:[180,22,26], hueShift:25,
+    rings:false, fuzzy:false, texture:'dense',
+    strength:2, growth:1, synth:'grain',  rootFreq:392,   grainSize:.04, grainDensity:.25,
+    predates:[],                         inhibits:['mucor','alternaria'] },
+
+  { id:'penicillium',   name:'Penicillium',         label:'Pen.',
+    // Blue-green, powdery, white margin then colour gradient
+    hsl:[210,38,22], hsl2:[195,45,32], hueShift:-20,
+    rings:true, fuzzy:true, texture:'powdery',
+    strength:3, growth:3, synth:'bells',  rootFreq:440,   decayTime:2.8,
+    predates:['rhizopus','alternaria'],  inhibits:['trichoderma','fusarium'] },
+
+  { id:'alternaria',    name:'Alternaria',          label:'Alt.',
+    // Dark grey-brown, velvety surface, spreads fast
+    hsl:[228,22,18], hsl2:[215,18,28], hueShift:35,
+    rings:false, fuzzy:false, texture:'velvety',
+    strength:2, growth:5, synth:'arp',    rootFreq:146.8, arpSpeed:.18,  arpSteps:6,
+    predates:['cladosporium'],           inhibits:['botrytis'] },
+
+  { id:'mucor',         name:'Mucor',               label:'Muc.',
+    // Amber/yellow, tall fluffy hyphal growth, sporangia on tips
+    hsl:[38,62,22],  hsl2:[50,55,32], hueShift:12,
+    rings:false, fuzzy:true, texture:'fluffy',
+    strength:2, growth:4, synth:'pluck',  rootFreq:110,   pluckDecay:600, pluckQ:28,
+    predates:['trichoderma','cladosporium'], inhibits:['aspergillus'] },
+
+  { id:'fusarium',      name:'Fusarium',            label:'Fus.',
+    // Orange-pink with white fluffy aerial mycelium
+    hsl:[22,52,22],  hsl2:[35,45,30], hueShift:-15,
+    rings:false, fuzzy:true, texture:'aerial',
+    strength:4, growth:2, synth:'drone',  rootFreq:43.7,  filterFreq:280, detune:4,  subRatio:.25,
+    predates:['aspergillus','mucor'],    inhibits:['penicillium','cladosporium'] },
+
+  { id:'rhizopus',      name:'Rhizopus',            label:'Rhi.',
+    // Grey-black sporangia on white stolons, distinctive radial spread
+    hsl:[2,40,20],   hsl2:[15,35,28], hueShift:-30,
+    rings:true, fuzzy:false, texture:'radial',
+    strength:3, growth:3, synth:'pad',    rootFreq:82.4,  filterFreq:850, padFifth:true,
+    predates:['aspergillus','alternaria'], inhibits:['mucor','cladosporium'] },
+
+  { id:'botrytis',      name:'Botrytis',            label:'Bot.',
+    // Grey powdery, sparse, delicate branching
+    hsl:[345,28,20], hsl2:[355,22,30], hueShift:20,
+    rings:false, fuzzy:true, texture:'sparse',
+    strength:1, growth:1, synth:'bells',  rootFreq:659,   decayTime:3.5,
+    predates:[],                         inhibits:[] },
+
+  { id:'stachybotrys',  name:'Stachybotrys',        label:'Sta.',
+    // Black, slimy, slow, dense toxic mass
+    hsl:[268,30,18], hsl2:[280,25,26], hueShift:28,
+    rings:true, fuzzy:false, texture:'dense',
+    strength:4, growth:2, synth:'fm',     rootFreq:49,    fmRatio:1.4,   fmIndex:1.6,
+    predates:['botrytis','alternaria'],  inhibits:['penicillium','mucor'] },
+
+  { id:'aureobasidium', name:'Aureobasidium',       label:'Aur.',
+    // Pink then black, yeast-like transitions, irregular patches
+    hsl:[288,24,20], hsl2:[310,20,28], hueShift:-22,
+    rings:false, fuzzy:false, texture:'patchy',
+    strength:2, growth:4, synth:'grain',  rootFreq:261.6, grainSize:.08, grainDensity:.18,
+    predates:['cladosporium'],           inhibits:['rhizopus'] },
+
+  { id:'nigrospora',    name:'Nigrospora',          label:'Nig.',
+    // Olive-black, very slow, but dominates when established
+    hsl:[75,28,14],  hsl2:[90,22,22], hueShift:40,
+    rings:true, fuzzy:false, texture:'dense',
+    strength:5, growth:1, synth:'subnoise', rootFreq:65.4, noiseFilterFreq:120, noiseQ:4,
+    predates:['fusarium','stachybotrys','aureobasidium'], inhibits:['trichoderma','aspergillus'] },
+];
+
+const PENTA=[1,9/8,5/4,3/2,5/3,2,9/4,5/2,3,10/3];
+
+// ══════════════════════════════════════════════════════════
+// CANVAS
+// ══════════════════════════════════════════════════════════
+const canvas=document.getElementById('dish-canvas');
+const ctx=canvas.getContext('2d');
+const wrap=document.getElementById('dish-wrap');
+let W,H,R,cx,cy,agarCache=null;
+
+function resize(){
+  const avail=Math.min(window.innerWidth-14,window.innerHeight-268,400);
+  W=H=Math.max(avail,200); R=W/2-5; cx=cy=W/2;
+  canvas.width=W; canvas.height=H;
+  wrap.style.width=W+'px'; wrap.style.height=H+'px';
+  agarCache=null;
+}
+window.addEventListener('resize',resize); resize();
+
+function buildAgar(){
+  const oc=document.createElement('canvas'); oc.width=W; oc.height=H;
+  const c2=oc.getContext('2d');
+  const g=c2.createRadialGradient(cx-R*.15,cy-R*.15,0,cx,cy,R);
+  g.addColorStop(0,'#c8d498'); g.addColorStop(.45,'#b0bf78');
+  g.addColorStop(.82,'#8fa055'); g.addColorStop(1,'#6a7a38');
+  c2.save(); c2.beginPath(); c2.arc(cx,cy,R,0,Math.PI*2); c2.clip();
+  c2.fillStyle=g; c2.fillRect(0,0,W,H);
+  const vg=c2.createRadialGradient(cx,cy,R*.35,cx,cy,R);
+  vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(0,0,0,.32)');
+  c2.fillStyle=vg; c2.fillRect(0,0,W,H);
+  // grain texture
+  for(let i=0;i<1600;i++){
+    const x=Math.random()*W,y=Math.random()*H;
+    c2.beginPath(); c2.arc(x,y,Math.random()*1.3,0,Math.PI*2);
+    c2.fillStyle=`rgba(60,80,30,${Math.random()*.055})`; c2.fill();
+  }
+  c2.restore();
+  agarCache=oc;
+}
+
+// ══════════════════════════════════════════════════════════
+// MOLD TEXTURE RENDERER
+// Each colony renders to its OWN offscreen canvas.
+// We only re-render it when the colony changes (dirty flag).
+// Composited with drawImage — no per-frame gradient stacking.
+// This eliminates the grid entirely.
+// ══════════════════════════════════════════════════════════
+
+// Seeded pseudo-random (deterministic per colony)
+function seededRand(seed){
+  let s=seed;
+  return function(){s=(s*9301+49297)%233280; return s/233280;};
+}
+
+function renderColonyToCache(c){
+  const sp=SPECIES[c.species];
+  // Colony canvas is sized to its bounding box with generous padding
+  const pad=20;
+  // Find bounding box of all blobs
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  c.blobs.forEach(b=>{
+    minX=Math.min(minX,b.x-b.r*2.2); minY=Math.min(minY,b.y-b.r*2.2);
+    maxX=Math.max(maxX,b.x+b.r*2.2); maxY=Math.max(maxY,b.y+b.r*2.2);
+  });
+  const cw=Math.max(Math.ceil(maxX-minX)+pad*2,10);
+  const ch=Math.max(Math.ceil(maxY-minY)+pad*2,10);
+  const ox=-(minX-pad); // offset: colony coords → canvas coords
+  const oy=-(minY-pad);
+
+  // Reuse existing canvas if same size, else create new
+  if(!c._oc||c._oc.width!==cw||c._oc.height!==ch){
+    c._oc=document.createElement('canvas');
+    c._oc.width=cw; c._oc.height=ch;
+  }
+  const cc=c._oc.getContext('2d');
+  cc.clearRect(0,0,cw,ch);
+
+  // Age-based hue shift
+  const [bh,bs,bl]=sp.hsl;
+  const [bh2,bs2,bl2]=sp.hsl2;
+  const ageFrac=Math.min(c.age/30,1);
+  const hue=((bh+sp.hueShift*ageFrac)+720)%360;
+  const hue2=((bh2+sp.hueShift*ageFrac*.7)+720)%360;
+  const dyingFrac=c.dying?Math.min(c.dyingTimer/30,1):0;
+  const sat=Math.max(5,bs*(1-dyingFrac*.85));
+  const sat2=Math.max(5,bs2*(1-dyingFrac*.85));
+  const litBoost=dyingFrac*22; // bleaches as it dies
+
+  const rng=seededRand(c.id*1000+Math.floor(c.age*2));
+
+  c.blobs.forEach(b=>{
+    const bx=b.x+ox, by=b.y+oy;
+    const maturity=Math.min(b.r/c.maxR,1);
+
+    // ── Layer 1: outer halo / agar staining — very soft, no defined edge
+    {
+      const hr=b.r*2.0;
+      const g=cc.createRadialGradient(bx,by,0,bx,by,hr);
+      g.addColorStop(0,  `hsla(${hue},${sat}%,${bl+litBoost+8}%,.10)`);
+      g.addColorStop(.5, `hsla(${hue},${sat}%,${bl+litBoost+4}%,.05)`);
+      g.addColorStop(1,  `hsla(${hue},${sat}%,${bl+litBoost}%,0)`);
+      cc.beginPath(); cc.arc(bx,by,hr,0,Math.PI*2);
+      cc.fillStyle=g; cc.fill();
+    }
+
+    // ── Layer 2: main colony body — off-center for asymmetry
+    {
+      const offx=b.r*.3*Math.sin(b.seed*1.7);
+      const offy=b.r*.25*Math.cos(b.seed*2.3);
+      const g=cc.createRadialGradient(bx+offx,by+offy,0,bx,by,b.r*1.05);
+      g.addColorStop(0,  `hsla(${hue2},${sat2}%,${bl2+litBoost+4}%,.72)`);
+      g.addColorStop(.38,`hsla(${hue2},${sat2}%,${bl2+litBoost+2}%,.55)`);
+      g.addColorStop(.68,`hsla(${hue},${sat}%,${bl+litBoost}%,.35)`);
+      g.addColorStop(.88,`hsla(${hue},${sat}%,${bl+litBoost}%,.12)`);
+      g.addColorStop(1,  `hsla(${hue},${sat}%,${bl+litBoost}%,0)`);
+      cc.beginPath(); cc.arc(bx,by,b.r*1.05,0,Math.PI*2);
+      cc.fillStyle=g; cc.fill();
+    }
+
+    // ── Layer 3: COLOR VARIATION — irregular lighter/darker patches
+    // Simulates uneven nutrient uptake and spore density variation
+    if(b.r>8){
+      const patches=Math.floor(3+rng()*4);
+      for(let p=0;p<patches;p++){
+        const ang=rng()*Math.PI*2;
+        const dist=b.r*(0.1+rng()*.55);
+        const pr=b.r*(.15+rng()*.28);
+        const px2=bx+Math.cos(ang)*dist, py2=by+Math.sin(ang)*dist;
+        const lighter=rng()>.5;
+        const litV=lighter?bl+litBoost+12:Math.max(4,bl+litBoost-6);
+        const satV=lighter?Math.max(5,sat-15):Math.min(90,sat+12);
+        const g2=cc.createRadialGradient(px2,py2,0,px2,py2,pr);
+        g2.addColorStop(0, `hsla(${hue2+rng()*20-10},${satV}%,${litV}%,.32)`);
+        g2.addColorStop(1, `hsla(${hue},${sat}%,${bl+litBoost}%,0)`);
+        cc.beginPath(); cc.arc(px2,py2,pr,0,Math.PI*2);
+        cc.fillStyle=g2; cc.fill();
+      }
+    }
+
+    // ── Layer 4: CONCENTRIC RINGS (aspergillus, penicillium, rhizopus, etc.)
+    if(sp.rings && b.r>14 && maturity>.25){
+      const ringCount=Math.floor(b.r/12);
+      for(let ri=1;ri<=ringCount;ri++){
+        const rr=b.r*(.25+ri/(ringCount+1)*.7);
+        const rAlpha=(.12+maturity*.1)*(1-dyingFrac);
+        const g3=cc.createRadialGradient(bx,by,rr*.85,bx,by,rr);
+        g3.addColorStop(0,`hsla(${hue},${sat+8}%,${Math.max(4,bl-4)+litBoost}%,0)`);
+        g3.addColorStop(.5,`hsla(${hue},${sat+8}%,${Math.max(4,bl-4)+litBoost}%,${rAlpha})`);
+        g3.addColorStop(1,`hsla(${hue},${sat+8}%,${Math.max(4,bl-4)+litBoost}%,0)`);
+        cc.beginPath(); cc.arc(bx,by,rr,0,Math.PI*2);
+        cc.strokeStyle=`hsla(${hue},${sat+8}%,${Math.max(4,bl-4)+litBoost}%,${rAlpha})`;
+        cc.lineWidth=1.5+rng();
+        cc.stroke();
+      }
+    }
+
+    // ── Layer 5: FUZZY EDGE — small spore dots around perimeter
+    if(sp.fuzzy && b.r>6){
+      const dots=Math.floor(b.r*2.5);
+      for(let d=0;d<dots;d++){
+        const ang=rng()*Math.PI*2;
+        const edgeDist=b.r*(.78+rng()*.35);
+        const dx2=bx+Math.cos(ang)*edgeDist, dy2=by+Math.sin(ang)*edgeDist;
+        const dr=.8+rng()*2.2;
+        const a=(.4+rng()*.3)*(1-dyingFrac);
+        cc.beginPath(); cc.arc(dx2,dy2,dr,0,Math.PI*2);
+        cc.fillStyle=`hsla(${hue2+rng()*15-7},${sat2}%,${bl2+litBoost+rng()*10}%,${a})`;
+        cc.fill();
+      }
+    }
+
+    // ── Layer 6: TEXTURE — surface character per species
+    if(b.r>10 && maturity>.3){
+      if(sp.texture==='radial'){
+        // Radial streaks from center (rhizopus stolons)
+        const streaks=Math.floor(8+rng()*8);
+        for(let s2=0;s2<streaks;s2++){
+          const ang=rng()*Math.PI*2;
+          const len=b.r*(.3+rng()*.6);
+          cc.beginPath(); cc.moveTo(bx,by);
+          cc.lineTo(bx+Math.cos(ang)*len, by+Math.sin(ang)*len);
+          cc.strokeStyle=`hsla(${hue},${sat}%,${bl+litBoost+5}%,${.08+rng()*.06})`;
+          cc.lineWidth=.4+rng()*.6; cc.stroke();
+        }
+      } else if(sp.texture==='fluffy'){
+        // Airy blobs floating above surface
+        const fluffs=Math.floor(4+rng()*6);
+        for(let f=0;f<fluffs;f++){
+          const ang=rng()*Math.PI*2;
+          const fd=b.r*(rng()*.7);
+          const fr=b.r*(.06+rng()*.12);
+          const fx=bx+Math.cos(ang)*fd, fy=by+Math.sin(ang)*fd;
+          const gf=cc.createRadialGradient(fx,fy,0,fx,fy,fr);
+          gf.addColorStop(0,`hsla(${hue2},${Math.max(0,sat2-20)}%,${bl2+litBoost+14}%,.35)`);
+          gf.addColorStop(1,`hsla(${hue2},${sat2}%,${bl2+litBoost}%,0)`);
+          cc.beginPath(); cc.arc(fx,fy,fr,0,Math.PI*2);
+          cc.fillStyle=gf; cc.fill();
+        }
+      } else if(sp.texture==='dense'){
+        // Dark stippling — dense compact spore mass
+        const stips=Math.floor(b.r*3);
+        for(let s2=0;s2<stips;s2++){
+          const ang=rng()*Math.PI*2;
+          const sd=rng()*b.r*.9;
+          const sx2=bx+Math.cos(ang)*sd, sy2=by+Math.sin(ang)*sd;
+          cc.beginPath(); cc.arc(sx2,sy2,.5+rng()*1.2,0,Math.PI*2);
+          cc.fillStyle=`hsla(${hue},${sat+5}%,${Math.max(4,bl-6)+litBoost}%,${.2+rng()*.15})`;
+          cc.fill();
+        }
+      } else if(sp.texture==='powdery'){
+        // Fine dust scattered across surface
+        const dust=Math.floor(b.r*4);
+        for(let d=0;d<dust;d++){
+          const ang=rng()*Math.PI*2;
+          const dd=rng()*b.r;
+          cc.beginPath(); cc.arc(bx+Math.cos(ang)*dd, by+Math.sin(ang)*dd, .4+rng()*.8,0,Math.PI*2);
+          cc.fillStyle=`hsla(${hue2},${Math.max(0,sat2-10)}%,${bl2+litBoost+8}%,${.25+rng()*.2})`;
+          cc.fill();
+        }
+      }
+    }
+  });
+
+  // Hyphae threads drawn on top
+  cc.lineWidth=.55;
+  c.hyphae.forEach(h=>{
+    cc.beginPath(); cc.moveTo(h.x1+ox,h.y1+oy);
+    cc.quadraticCurveTo(h.cx+ox,h.cy+oy,h.x2+ox,h.y2+oy);
+    cc.strokeStyle=`hsla(${hue},${sat}%,${bl+litBoost+8}%,${.18*(1-dyingFrac)})`;
+    cc.stroke();
+  });
+
+  // Clumps — solid internal masses
+  c.clumps.forEach(k=>{
+    const kx=k.x+ox, ky=k.y+oy;
+    const g=cc.createRadialGradient(kx-k.r*.15,ky-k.r*.1,0,kx,ky,k.r);
+    g.addColorStop(0,`hsla(${hue2},${sat2}%,${bl2+litBoost+4}%,${(.5+k.density*.2)*(1-dyingFrac)})`);
+    g.addColorStop(.6,`hsla(${hue2},${sat2}%,${bl2+litBoost}%,${.25*(1-dyingFrac)})`);
+    g.addColorStop(1,`hsla(${hue2},${sat2}%,${bl2+litBoost}%,0)`);
+    cc.beginPath(); cc.arc(kx,ky,k.r,0,Math.PI*2);
+    cc.fillStyle=g; cc.fill();
+  });
+
+  c._ocOffX=minX-pad; c._ocOffY=minY-pad;
+  c._dirty=false;
+}
+
+// ══════════════════════════════════════════════════════════
+// COLONY FACTORY
+// ══════════════════════════════════════════════════════════
+let colonies=[],dampZones=[];
+let selectedSpecies=0,growthRate=1.0,muted=false,currentTool='inoculate';
+let systemAge=0,nextSporeEvent=20+Math.random()*18;
+
+function makeColony(x,y,si){
+  const sp=SPECIES[si];
+  return{
+    x,y,species:si,
+    blobs:[{x,y,r:3,seed:Math.random()*200,drift:Math.random()*Math.PI*2,driftV:0}],
+    hyphae:[],clumps:[],
+    maxR:18+(sp.growth/5)*55+Math.random()*15,
+    growing:true,dying:false,dyingTimer:0,
+    beingConsumed:false,predatorId:null,inhibited:false,
+    age:0,dampLevel:0,
+    lastBlobSpawn:0,lastHypha:0,lastClump:0,_lastPredBlob:0,
+    _bellTimer:0,_pluckTimer:0,_fullyGrownAt:null,
+    freq:sp.rootFreq*PENTA[Math.floor(Math.random()*PENTA.length)],
+    osc:null,gainNode:null,
+    _dirty:true,_oc:null,_ocOffX:0,_ocOffY:0,
+    id:Math.random()*1e9
+  };
+}
+
+function spawnColony(x,y){
+  const c=makeColony(x,y,selectedSpecies);
+  colonies.push(c);
+  if(audioStarted)startColonySound(c);
+  return c;
+}
+
+// ══════════════════════════════════════════════════════════
+// AUDIO
+// ══════════════════════════════════════════════════════════
+let audioStarted=false,audioCtx=null,masterGain=null;
+function initAudio(){
+  if(audioStarted)return;
+  audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+  masterGain=audioCtx.createGain(); masterGain.gain.value=.5;
+  masterGain.connect(audioCtx.destination);
+  audioStarted=true; colonies.forEach(startColonySound);
+}
+function startColonySound(c){
+  if(!audioStarted)return;
+  const t=audioCtx.currentTime;
+  c.gainNode=audioCtx.createGain(); c.gainNode.gain.setValueAtTime(0,t);
+  c.gainNode.connect(masterGain);
+  const sp=SPECIES[c.species];
+  if(sp.synth==='drone')     _drone(c,t);
+  else if(sp.synth==='fm')   _fm(c,t);
+  else if(sp.synth==='pad')  _pad(c,t);
+  else if(sp.synth==='subnoise') _subnoise(c,t);
+  else if(sp.synth==='arp')  _arp(c,t);
+  else c.osc=[];
+}
+function _drone(c,t){
+  const sp=SPECIES[c.species];
+  const o1=audioCtx.createOscillator(),o2=audioCtx.createOscillator(),sub=audioCtx.createOscillator();
+  o1.type='sawtooth';o1.frequency.value=c.freq;
+  o2.type='sawtooth';o2.frequency.value=c.freq*(1+sp.detune*.0003);
+  sub.type='sine';sub.frequency.value=c.freq*sp.subRatio;
+  const f=audioCtx.createBiquadFilter();f.type='lowpass';f.frequency.value=sp.filterFreq;f.Q.value=2.2;
+  [o1,o2,sub].forEach(o=>{o.connect(f);o.start(t)}); f.connect(c.gainNode); c.osc=[o1,o2,sub,f];
+}
+function _fm(c,t){
+  const sp=SPECIES[c.species];
+  const car=audioCtx.createOscillator(),mod=audioCtx.createOscillator(),mg=audioCtx.createGain();
+  car.type='sine';car.frequency.value=c.freq;
+  mod.type='sine';mod.frequency.value=c.freq*sp.fmRatio;
+  mg.gain.value=c.freq*sp.fmIndex;
+  mod.connect(mg);mg.connect(car.frequency);car.connect(c.gainNode);
+  car.start(t);mod.start(t);c.osc=[car,mod,mg];
+}
+function _pad(c,t){
+  const sp=SPECIES[c.species];
+  const o1=audioCtx.createOscillator(),o2=audioCtx.createOscillator();
+  o1.type='triangle';o1.frequency.value=c.freq;
+  o2.type='triangle';o2.frequency.value=c.freq*(sp.padFifth?1.5:1.002);
+  const f=audioCtx.createBiquadFilter();f.type='lowpass';f.frequency.value=sp.filterFreq||900;
+  [o1,o2].forEach(o=>{o.connect(f);o.start(t)}); f.connect(c.gainNode); c.osc=[o1,o2,f];
+}
+function _subnoise(c,t){
+  const sp=SPECIES[c.species];
+  const bl=audioCtx.sampleRate*2;
+  const buf=audioCtx.createBuffer(1,bl,audioCtx.sampleRate);
+  const d=buf.getChannelData(0); for(let i=0;i<bl;i++) d[i]=Math.random()*2-1;
+  const src=audioCtx.createBufferSource();src.buffer=buf;src.loop=true;
+  const f=audioCtx.createBiquadFilter();f.type='bandpass';
+  f.frequency.value=sp.noiseFilterFreq;f.Q.value=sp.noiseQ;
+  const f2=audioCtx.createBiquadFilter();f2.type='lowpass';f2.frequency.value=sp.noiseFilterFreq*2.5;
+  src.connect(f);f.connect(f2);f2.connect(c.gainNode);src.start(t);c.osc=[src,f,f2];
+}
+function _arp(c,t){
+  const o=audioCtx.createOscillator(),f=audioCtx.createBiquadFilter();
+  o.type='triangle';o.frequency.value=c.freq;
+  f.type='lowpass';f.frequency.value=1200;
+  o.connect(f);f.connect(c.gainNode);o.start(t);
+  c.osc=[o,f];c._arpStep=0;c._arpTimer=0;
+}
+function scheduleBell(c){
+  if(!audioStarted||!c.gainNode)return;
+  const sp=SPECIES[c.species],t=audioCtx.currentTime;
+  const o=audioCtx.createOscillator(),env=audioCtx.createGain();
+  o.type='sine';o.frequency.value=c.freq*PENTA[Math.floor(Math.random()*PENTA.length)];
+  o.connect(env);env.connect(c.gainNode);
+  const dec=sp.decayTime||2.4;
+  env.gain.setValueAtTime(0,t);env.gain.linearRampToValueAtTime(.75,t+.01);
+  env.gain.exponentialRampToValueAtTime(.001,t+dec);
+  o.start(t);o.stop(t+dec+.1);
+}
+function schedulePluck(c){
+  if(!audioStarted||!c.gainNode)return;
+  const sp=SPECIES[c.species],t=audioCtx.currentTime;
+  const buf=audioCtx.createBuffer(1,audioCtx.sampleRate*.5,audioCtx.sampleRate);
+  const d=buf.getChannelData(0);
+  for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/(sp.pluckDecay||500));
+  const src=audioCtx.createBufferSource();src.buffer=buf;
+  const f=audioCtx.createBiquadFilter();f.type='bandpass';
+  f.frequency.value=c.freq*PENTA[Math.floor(Math.random()*PENTA.length)];f.Q.value=sp.pluckQ||26;
+  const env=audioCtx.createGain();
+  src.connect(f);f.connect(env);env.connect(c.gainNode);
+  env.gain.setValueAtTime(1,t);env.gain.exponentialRampToValueAtTime(.001,t+1.8);
+  src.start(t);src.stop(t+1.9);
+}
+function scheduleGrain(c){
+  if(!audioStarted||!c.gainNode)return;
+  const sp=SPECIES[c.species],t=audioCtx.currentTime;
+  const len=sp.grainSize||.06;
+  const buf=audioCtx.createBuffer(1,Math.ceil(audioCtx.sampleRate*len),audioCtx.sampleRate);
+  const d=buf.getChannelData(0);
+  const f0=c.freq*PENTA[Math.floor(Math.random()*PENTA.length)];
+  for(let i=0;i<d.length;i++)
+    d[i]=Math.sin(2*Math.PI*f0*i/audioCtx.sampleRate)*Math.sin(Math.PI*i/d.length);
+  const src=audioCtx.createBufferSource();src.buffer=buf;
+  const env=audioCtx.createGain();
+  src.connect(env);env.connect(c.gainNode);
+  env.gain.setValueAtTime(.65,t);env.gain.exponentialRampToValueAtTime(.001,t+len+.04);
+  src.start(t);src.stop(t+len+.05);
+}
+function stopColonySound(c){
+  if(!c.gainNode||!audioStarted)return;
+  const t=audioCtx.currentTime;
+  c.gainNode.gain.setTargetAtTime(0,t,1.0);
+  if(Array.isArray(c.osc))c.osc.forEach(o=>{try{if(o.stop)o.stop(t+4);}catch(e){}});
+}
+function setColonyVolume(c,vol){
+  if(!c.gainNode||!audioStarted)return;
+  const target=muted?0:Math.max(0,vol*.18*(1-c.dampLevel));
+  c.gainNode.gain.setTargetAtTime(target,audioCtx.currentTime,.7);
+}
+
+// ══════════════════════════════════════════════════════════
+// DAMP ZONE DRAWING  (using arc fills — no fillRect)
+// ══════════════════════════════════════════════════════════
+function drawDampZones(){
+  dampZones.forEach(dz=>{
+    const progress=dz.age/14;
+    if(progress>=1)return;
+    const spread=dz.r*(1+progress*.4);
+    const a=Math.max(0,.42*(1-progress));
+    ctx.save();
+    ctx.beginPath();ctx.arc(cx,cy,R,0,Math.PI*2);ctx.clip();
+    // outer wet ring
+    const g=ctx.createRadialGradient(dz.x,dz.y,spread*.35,dz.x,dz.y,spread);
+    g.addColorStop(0,  `rgba(150,205,225,${a*.4})`);
+    g.addColorStop(.45,`rgba(130,190,215,${a*.85})`);
+    g.addColorStop(.75,`rgba(110,175,205,${a*.4})`);
+    g.addColorStop(1,  `rgba(100,165,200,0)`);
+    ctx.beginPath();ctx.arc(dz.x,dz.y,spread,0,Math.PI*2);
+    ctx.fillStyle=g;ctx.fill();
+    // specular highlight
+    const gs=ctx.createRadialGradient(dz.x-spread*.08,dz.y-spread*.08,0,dz.x,dz.y,spread*.2);
+    gs.addColorStop(0,`rgba(220,242,255,${a*.65})`);
+    gs.addColorStop(1,`rgba(220,242,255,0)`);
+    ctx.beginPath();ctx.arc(dz.x,dz.y,spread*.2,0,Math.PI*2);
+    ctx.fillStyle=gs;ctx.fill();
+    ctx.restore();
+  });
+}
+
+// ══════════════════════════════════════════════════════════
+// ECOLOGY
+// ══════════════════════════════════════════════════════════
+let interactTick=0;
+function checkInteractions(){
+  colonies.forEach(c=>{
+    if(c.dying)return;
+    c.inhibited=false;
+    const spC=SPECIES[c.species];
+    colonies.forEach(other=>{
+      if(other===c||other.dying)return;
+      const spO=SPECIES[other.species];
+      const dist=Math.hypot(c.x-other.x,c.y-other.y);
+      if(dist>c.blobs[0].r+other.blobs[0].r*1.5)return;
+      if(spC.predates.includes(spO.id)){
+        const adv=spC.strength-spO.strength;
+        if(adv>0||(adv===0&&Math.random()>.6)){
+          if(!other.beingConsumed){other.beingConsumed=true;other.predatorId=c.id;setStatus(`${spC.name} consuming ${spO.name}`);}
+          if(systemAge-c._lastPredBlob>1.2){
+            c._lastPredBlob=systemAge;
+            const ang=Math.atan2(other.y-c.y,other.x-c.x)+(Math.random()-.5)*.5;
+            const reach=dist*(.45+Math.random()*.4);
+            const nx=c.x+Math.cos(ang)*reach,ny=c.y+Math.sin(ang)*reach;
+            if(Math.hypot(nx-cx,ny-cy)<R-4&&c.blobs.length<28){
+              c.blobs.push({x:nx,y:ny,r:c.blobs[0].r*.3,seed:Math.random()*200,drift:ang,driftV:0});
+              c.maxR=Math.min(c.maxR+2.5,130);c.growing=true;c._dirty=true;
+            }
+          }
+        }
+      }
+      if(spC.inhibits.includes(spO.id))other.inhibited=true;
+    });
+  });
+  colonies.forEach(c=>{
+    if(c.beingConsumed&&!c.dying){
+      const pred=colonies.find(p=>p.id===c.predatorId&&!p.dying);
+      if(!pred){c.beingConsumed=false;c.predatorId=null;return;}
+      c.dying=true;c._dirty=true;
+    }
+  });
+}
+
+function runSystemEvents(dt){
+  systemAge+=dt; nextSporeEvent-=dt;
+  const alive=colonies.filter(c=>!c.dying).length;
+  if(nextSporeEvent<=0&&alive<14){
+    nextSporeEvent=20+Math.random()*25;
+    if(colonies.length>0){
+      const src=colonies[Math.floor(Math.random()*colonies.length)];
+      const ang=Math.random()*Math.PI*2,d=R*(.12+Math.random()*.72);
+      const nx=cx+Math.cos(ang)*d,ny=cy+Math.sin(ang)*d;
+      const c=makeColony(nx,ny,src.species);
+      colonies.push(c);if(audioStarted)startColonySound(c);
+      setStatus('spore drift');
+    }
+  }
+  colonies.forEach(c=>{
+    if(!c.growing&&!c.dying&&!c.beingConsumed){
+      if(!c._fullyGrownAt)c._fullyGrownAt=systemAge;
+      if(systemAge-c._fullyGrownAt>100+Math.random()*80){c.dying=true;c._dirty=true;}
+    }
+  });
+}
+
+// ══════════════════════════════════════════════════════════
+// MAIN LOOP
+// ══════════════════════════════════════════════════════════
+let lastTime=0;
+function update(ts){
+  const dt=Math.min((ts-lastTime)/1000,.05)*growthRate;
+  lastTime=ts; interactTick++;
+
+  if(!agarCache)buildAgar();
+  ctx.clearRect(0,0,W,H); ctx.drawImage(agarCache,0,0);
+
+  runSystemEvents(dt);
+  if(interactTick%25===0)checkInteractions();
+
+  dampZones=dampZones.filter(dz=>dz.age<14);
+  dampZones.forEach(dz=>dz.age+=dt);
+  drawDampZones();
+
+  colonies=colonies.filter(c=>{
+    if(c.dying&&c.dyingTimer>30){stopColonySound(c);return false;}
+    return true;
+  });
+
+  colonies.forEach(c=>{
+    c.age+=dt;
+    const sp=SPECIES[c.species];
+    const gs=c.inhibited?.3:1;
+    const growF=Math.pow(sp.growth/3,1.8);
+
+    // damp level
+    let maxDamp=0;
+    dampZones.forEach(dz=>{
+      const d=Math.hypot(c.x-dz.x,c.y-dz.y);
+      if(d<dz.r*1.2)maxDamp=Math.max(maxDamp,1-d/(dz.r*1.2));
+    });
+    c.dampLevel=Math.min(1,Math.max(c.dampLevel*.997,maxDamp));
+
+    if(c.dying){
+      c.dyingTimer+=dt;
+      // re-render every ~2s while dying to show fading
+      if(Math.floor(c.dyingTimer*0.5)!==Math.floor((c.dyingTimer-dt)*0.5))c._dirty=true;
+      setColonyVolume(c,Math.max(0,.5*(1-c.dyingTimer/30)));
+    } else if(c.growing){
+      const gdt=dt*gs*growF;
+      const mainR=c.blobs[0].r;
+      const maturity=mainR/c.maxR;
+
+      c.blobs.forEach(b=>{
+        b.r+=gdt*(2.8+Math.random()*2.2);
+        b.driftV+=(Math.random()-.5)*.06; b.driftV*=.92; b.drift+=b.driftV;
+        b.x+=Math.cos(b.drift)*gdt*.55+Math.sin(c.age*1.8+b.seed)*.28*gdt;
+        b.y+=Math.sin(b.drift)*gdt*.55+Math.cos(c.age*2.2+b.seed)*.28*gdt;
+        const dd=Math.hypot(b.x-cx,b.y-cy);
+        if(dd+b.r>R){b.x-=(b.x-cx)/dd*.5;b.y-=(b.y-cy)/dd*.5;}
+      });
+
+      if(c.age-c.lastBlobSpawn>(.75+Math.random()*.85)/growthRate){
+        c.lastBlobSpawn=c.age;
+        const par=c.blobs[Math.floor(Math.random()*c.blobs.length)];
+        const ang=Math.random()*Math.PI*2;
+        const nx=par.x+Math.cos(ang)*par.r*.65,ny=par.y+Math.sin(ang)*par.r*.65;
+        if(Math.hypot(nx-cx,ny-cy)<R-5&&c.blobs.length<24)
+          c.blobs.push({x:nx,y:ny,r:par.r*.4,seed:Math.random()*200,drift:ang,driftV:0});
+      }
+
+      if(c.age-c.lastHypha>(.28+Math.random()*.45)/growthRate){
+        c.lastHypha=c.age;
+        const b=c.blobs[Math.floor(Math.random()*c.blobs.length)];
+        const ang=Math.random()*Math.PI*2,len=b.r*(.75+Math.random()*1.1);
+        const x2=b.x+Math.cos(ang)*len,y2=b.y+Math.sin(ang)*len;
+        if(Math.hypot(x2-cx,y2-cy)<R-2){
+          c.hyphae.push({x1:b.x,y1:b.y,x2,y2,cx:b.x+Math.cos(ang+.5)*len*.5,cy:b.y+Math.sin(ang+.5)*len*.5});
+        }
+        if(c.hyphae.length>160)c.hyphae.shift();
+      }
+
+      if(maturity>.38&&c.age-c.lastClump>(1.4+Math.random()*2.2)/growthRate&&c.clumps.length<28){
+        c.lastClump=c.age;
+        const b=c.blobs[Math.floor(Math.random()*c.blobs.length)];
+        if(b.r>8){
+          const ang=Math.random()*Math.PI*2,pd=b.r*Math.random()*.5;
+          const kx=b.x+Math.cos(ang)*pd,ky=b.y+Math.sin(ang)*pd;
+          if(Math.hypot(kx-cx,ky-cy)<R-3)
+            c.clumps.push({x:kx,y:ky,r:2.5+Math.random()*(b.r*.28+1.5),seed:Math.random()*200,density:Math.random()});
+        }
+      }
+
+      if(mainR>c.maxR){c.growing=false;c._fullyGrownAt=systemAge;}
+      const vol=Math.min(mainR/c.maxR,1);
+      setColonyVolume(c,vol);
+
+      if(sp.synth==='bells'){c._bellTimer+=dt;if(c._bellTimer>(sp.noteInterval||3)*(1+(1-vol)*.8)/gs){c._bellTimer=0;scheduleBell(c);}}
+      if(sp.synth==='pluck'){c._pluckTimer+=dt;if(c._pluckTimer>(.7+(1-vol)*1.5)/gs){c._pluckTimer=0;schedulePluck(c);}}
+      if(sp.synth==='grain'){c._bellTimer+=dt;if(c._bellTimer>(sp.grainDensity||.25)/gs){c._bellTimer=0;scheduleGrain(c);}}
+      if(sp.synth==='arp'&&c.osc&&c.osc[0]){
+        c._arpTimer+=dt;
+        if(c._arpTimer>sp.arpSpeed){c._arpTimer=0;c._arpStep=(c._arpStep+1)%sp.arpSteps;
+          try{c.osc[0].frequency.setTargetAtTime(c.freq*PENTA[c._arpStep%PENTA.length],audioCtx.currentTime,.04);}catch(e){}}
+      }
+      c._dirty=true; // growing = always dirty
+    } else {
+      // fully grown — gentle sway
+      c.blobs.forEach(b=>{b.x+=Math.sin(c.age*1.2+b.seed)*.035;b.y+=Math.cos(c.age*1.6+b.seed)*.035;});
+      setColonyVolume(c,.62);
+      if(sp.synth==='bells'){c._bellTimer+=dt;if(c._bellTimer>(sp.noteInterval||3)+Math.random()*2){c._bellTimer=0;scheduleBell(c);}}
+      if(sp.synth==='pluck'){c._pluckTimer+=dt;if(c._pluckTimer>1.8+Math.random()*2){c._pluckTimer=0;schedulePluck(c);}}
+      if(sp.synth==='grain'){c._bellTimer+=dt;if(c._bellTimer>(sp.grainDensity||.25)+Math.random()*.3){c._bellTimer=0;scheduleGrain(c);}}
+      if(sp.synth==='arp'&&c.osc&&c.osc[0]){
+        c._arpTimer+=dt;
+        if(c._arpTimer>sp.arpSpeed*1.4){c._arpTimer=0;c._arpStep=(c._arpStep+1)%sp.arpSteps;
+          try{c.osc[0].frequency.setTargetAtTime(c.freq*PENTA[c._arpStep%PENTA.length],audioCtx.currentTime,.06);}catch(e){}}
+      }
+      // re-render gently swaying colony ~every 3 frames
+      if(interactTick%3===0)c._dirty=true;
+    }
+
+    // Re-render offscreen canvas only when dirty, then composite
+    if(c._dirty)renderColonyToCache(c);
+
+    // Clip composite to dish and stamp
+    ctx.save();
+    ctx.beginPath();ctx.arc(cx,cy,R,0,Math.PI*2);ctx.clip();
+    ctx.drawImage(c._oc,Math.round(c._ocOffX),Math.round(c._ocOffY));
+    ctx.restore();
+  });
+
+  requestAnimationFrame(update);
+}
+
+// ══════════════════════════════════════════════════════════
+// INPUT
+// ══════════════════════════════════════════════════════════
+function getPos(e){
+  const r=canvas.getBoundingClientRect();
+  const t=e.touches?e.touches[0]:e;
+  return{x:(t.clientX-r.left)*(W/r.width),y:(t.clientY-r.top)*(H/r.height)};
+}
+let pointerDown=false;
+function onDown(e){
+  e.preventDefault();pointerDown=true;
+  const{x,y}=getPos(e);
+  if(Math.hypot(x-cx,y-cy)>=R-3)return;
+  if(currentTool==='inoculate'){initAudio();spawnColony(x,y);setStatus(SPECIES[selectedSpecies].name);}
+  else applyDamp(x,y,1);
+}
+function onMove(e){
+  if(!pointerDown||currentTool!=='dropper')return;
+  const{x,y}=getPos(e);
+  if(Math.hypot(x-cx,y-cy)>=R-3)return;
+  applyDamp(x,y,.3);
+}
+function onUp(){pointerDown=false;}
+function applyDamp(x,y,str=1){
+  if(str===1)dampZones.push({x,y,r:R*.2,age:0});
+  colonies.forEach(c=>{const d=Math.hypot(c.x-x,c.y-y);if(d<R*.22)c.dampLevel=Math.min(1,c.dampLevel+.07*str);});
+  if(str===1)setStatus('dampened');
+}
+canvas.addEventListener('pointerdown',onDown);
+canvas.addEventListener('pointermove',onMove);
+canvas.addEventListener('pointerup',onUp);
+canvas.addEventListener('touchstart',onDown,{passive:false});
+canvas.addEventListener('touchmove',e=>{e.preventDefault();onMove(e);},{passive:false});
+canvas.addEventListener('touchend',onUp);
+
+// ══════════════════════════════════════════════════════════
+// UI
+// ══════════════════════════════════════════════════════════
+document.getElementById('tool-inoculate').addEventListener('click',function(){
+  currentTool='inoculate';this.classList.add('active');
+  document.getElementById('tool-dropper').classList.remove('active');
+  canvas.style.cursor='crosshair';
+});
+document.getElementById('tool-dropper').addEventListener('click',function(){
+  currentTool='dropper';this.classList.add('active');
+  document.getElementById('tool-inoculate').classList.remove('active');
+  canvas.style.cursor='cell';
+  setStatus('tap or drag to dampen');
+});
+
+const tray=document.getElementById('tray');
+SPECIES.forEach((sp,i)=>{
+  const[h,s,l]=sp.hsl;
+  const btn=document.createElement('button');
+  btn.className='species-btn'+(i===0?' active':'');
+  btn.innerHTML=`<span class="swatch" style="background:hsl(${h},${Math.min(s+22,80)}%,${Math.min(l+24,58)}%)"></span><span>${sp.label}</span>`;
+  btn.title=`${sp.name} · str:${sp.strength} · growth:${sp.growth}`;
+  btn.addEventListener('click',()=>{
+    document.querySelectorAll('.species-btn').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');selectedSpecies=i;
+    setStatus(`${sp.name}`);
+  });
+  tray.appendChild(btn);
+});
+
+document.getElementById('rate-slider').addEventListener('input',e=>growthRate=parseFloat(e.target.value));
+document.getElementById('btn-clear').addEventListener('click',()=>{
+  if(audioStarted)colonies.forEach(stopColonySound);
+  colonies=[];dampZones=[];systemAge=0;nextSporeEvent=20+Math.random()*18;
+  if(agarCache){ctx.clearRect(0,0,W,H);ctx.drawImage(agarCache,0,0);}
+  setStatus('dish sterilised');
+});
+document.getElementById('btn-mute').addEventListener('click',function(){
+  muted=!muted;this.textContent=muted?'Unmute':'Mute';
+  if(masterGain&&audioStarted)masterGain.gain.setTargetAtTime(muted?0:.5,audioCtx.currentTime,.3);
+});
+
+let _st;
+function setStatus(msg){
+  document.getElementById('status').textContent=msg;
+  clearTimeout(_st);_st=setTimeout(()=>{document.getElementById('status').textContent='';},5000);
+}
+
+canvas.style.cursor='crosshair';
+buildAgar();
+requestAnimationFrame(ts=>{lastTime=ts;requestAnimationFrame(update);});
+</script>
+</body>
+</html>
